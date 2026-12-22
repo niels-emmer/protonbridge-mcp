@@ -23,7 +23,10 @@ export const FONT_FAMILY = {
   "liberation-sans": 9,
   assistant: 10,
 };
-export const DEFAULT_FONT = FONT_FAMILY.excalifont;
+// Local divergence from the skill copy: use a normal sans-serif font instead
+// of the hand-drawn Excalifont, so the diagram reads as a clean architecture
+// graphic rather than a sketch.
+export const DEFAULT_FONT = FONT_FAMILY.helvetica;
 
 export const STROKE_WIDTHS = { thin: 1, medium: 2, bold: 4 };
 
