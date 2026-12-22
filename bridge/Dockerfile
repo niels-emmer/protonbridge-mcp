@@ -29,10 +29,18 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 ARG BRIDGE_VERSION=3.27.2
+# SHA256 of protonmail-bridge_3.27.2-1_amd64.deb (verified against Proton's
+# published .sig with bridge_pubkey.gpg, fingerprint
+# D51E 64D3 E63E DC3E EF78 64CE E2C7 5D68 E623 4B07).
+ARG BRIDGE_SHA256=cf08332dcc4a332c3592476855e2007e6daadbcdac11fab6af83470a3255a8dc
+# Proton Bridge ships an amd64 .deb only — fail fast on other architectures.
+RUN [ "$(dpkg --print-architecture)" = "amd64" ] \
+    || (echo "ERROR: Proton Bridge ships an amd64 .deb only; this host is $(dpkg --print-architecture)" && exit 1)
 # Use "apt install ./file.deb" so apt resolves and installs deps automatically
 RUN wget -q \
     "https://github.com/ProtonMail/proton-bridge/releases/download/v${BRIDGE_VERSION}/protonmail-bridge_${BRIDGE_VERSION}-1_amd64.deb" \
     -O /tmp/bridge.deb \
+    && echo "${BRIDGE_SHA256}  /tmp/bridge.deb" | sha256sum -c - \
     && apt-get install -y /tmp/bridge.deb \
     && rm /tmp/bridge.deb
 
