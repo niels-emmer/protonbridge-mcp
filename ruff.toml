@@ -1,0 +1,11 @@
+# Ruff configuration for protonbridge-mcp.
+#
+# The codebase deliberately catches broad exceptions in a few places (IMAP
+# logout, ntfy posting, watcher reconnect) where any failure must be non-fatal.
+# Those are intentional, so the default rule set is narrowed to the
+# correctness-oriented families rather than the full opinionated default.
+line-length = 110
+
+[lint]
+select = ["E", "F", "W"]
+ignore = ["E501"]

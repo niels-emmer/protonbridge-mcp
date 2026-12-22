@@ -1,0 +1,21 @@
+{
+  "title": "protonbridge-mcp architecture",
+  "layout": "layered",
+  "direction": "LR",
+  "nodes": [
+    { "id": "client", "label": "Claude / MCP client", "kind": "pill", "color": "violet" },
+    { "id": "mcp", "label": "mcp container", "note": "Python / SSE · Bearer auth", "kind": "box", "color": "blue" },
+    { "id": "bridge", "label": "bridge container", "note": "Proton Bridge · IMAP/SMTP", "kind": "box", "color": "green" },
+    { "id": "proton", "label": "Proton servers", "note": "HTTPS", "kind": "box", "color": "grey" },
+    { "id": "ntfy", "label": "ntfy", "note": "optional push notifications", "kind": "box", "color": "amber" }
+  ],
+  "edges": [
+    { "from": "client", "to": "mcp", "label": "Bearer token" },
+    { "from": "mcp", "to": "bridge", "label": "IMAP/SMTP" },
+    { "from": "bridge", "to": "proton", "label": "HTTPS" },
+    { "from": "mcp", "to": "ntfy", "label": "new-mail alert", "style": "dashed" }
+  ],
+  "groups": [
+    { "id": "host", "label": "Your host (Docker)", "nodes": ["mcp", "bridge"], "color": "blue" }
+  ]
+}

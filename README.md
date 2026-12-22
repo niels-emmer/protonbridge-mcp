@@ -4,23 +4,7 @@
 
 Runs entirely on your own hardware. Nothing leaves your network except to Proton's servers.
 
-```
-┌─────────────────────────────┐       LAN
-│  Claude / MCP client        │◄────────────────────────┐
-└─────────────────────────────┘                         │
-                                                        │ Bearer token
-                                              ┌─────────┴──────────┐
-                                              │  mcp container     │
-                                              │  (Python / SSE)    │
-                                              └─────────┬──────────┘
-                                                        │ IMAP/SMTP
-                                              ┌─────────┴──────────┐
-                                              │  bridge container  │
-                                              │  (Proton Bridge)   │
-                                              └─────────┬──────────┘
-                                                        │ HTTPS
-                                                   Proton servers
-```
+![Architecture](docs/diagrams/architecture.svg)
 
 ProtonMail is end-to-end encrypted, so a normal IMAP client cannot read it. Proton Bridge
 runs locally, decrypts your mail, and exposes it as a local IMAP/SMTP server. This project
