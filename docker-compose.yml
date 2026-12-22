@@ -1,0 +1,62 @@
+services:
+  bridge:
+    build: ./bridge
+    container_name: protonbridge
+    hostname: bridge
+    volumes:
+      - bridge-config:/root/.config/protonmail
+      - bridge-data:/root/.local/share/protonmail
+      - gnupg:/root/.gnupg
+      - passstore:/root/.password-store
+    networks:
+      - internal
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "12143"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  mcp:
+    build: ./mcp
+    container_name: protonbridge-mcp
+    ports:
+      # Bind to LAN IP only — set LAN_IP in .env. Do NOT use 0.0.0.0: this
+      # server is designed for LAN-only use and is not internet-hardened.
+      - "${LAN_IP:-127.0.0.1}:${MCP_PORT:-3000}:3000"
+    environment:
+      IMAP_HOST: bridge
+      IMAP_PORT: "12143"
+      SMTP_HOST: bridge
+      SMTP_PORT: "12025"
+      BRIDGE_SSL: "false"
+      BRIDGE_EMAIL: "${BRIDGE_EMAIL}"
+      BRIDGE_PASSWORD: "${BRIDGE_PASSWORD}"
+      MCP_API_KEY: "${MCP_API_KEY}"
+      # ntfy push notifications (optional — set NTFY_ENABLED=true to activate)
+      NTFY_ENABLED: "${NTFY_ENABLED:-false}"
+      NTFY_URL: "${NTFY_URL:-}"
+      NTFY_TOPIC: "${NTFY_TOPIC:-}"
+      NTFY_USERNAME: "${NTFY_USERNAME:-}"
+      NTFY_PASSWORD: "${NTFY_PASSWORD:-}"
+    volumes:
+      # Persists the last-seen UID so reconnects never double-notify
+      - mcp-state:/app/state
+    networks:
+      - internal
+    depends_on:
+      bridge:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  bridge-config:
+  bridge-data:
+  gnupg:
+  passstore:
+  mcp-state:

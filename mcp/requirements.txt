@@ -1,0 +1,8 @@
+# MCP SDK (v2) — provides MCPServer, SseServerTransport, TransportSecuritySettings
+mcp==2.4.0
+
+# ASGI server
+uvicorn==0.58.0
+
+# Web framework (pulled in by mcp, pinned for reproducibility)
+starlette==1.11.2

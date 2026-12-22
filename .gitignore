@@ -1,0 +1,28 @@
+# Credentials and secrets — NEVER commit these
+.env
+
+# Claude Code local session data
+.claude/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+dist/
+build/
+*.egg-info/
+
+# Docker build artifacts
+*.deb
+
+# Editor / OS
+.DS_Store
+.vscode/
+*.swp
+*.swo
+*~
+
+# Ruff
+.ruff_cache/
