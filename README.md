@@ -1,5 +1,9 @@
 # protonbridge-mcp
 
+[![CI](https://github.com/niels-emmer/protonbridge-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/niels-emmer/protonbridge-mcp/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
+
 > Expose your ProtonMail inbox as an [MCP](https://modelcontextprotocol.io/) server, so AI assistants can read and send email on your behalf.
 
 Runs entirely on your own hardware. Nothing leaves your network except to Proton's servers.
@@ -294,7 +298,7 @@ Run `docker logs protonbridge` and look for keychain or auth errors. The most co
 Check that `BRIDGE_EMAIL`, `BRIDGE_PASSWORD`, and `MCP_API_KEY` are all set in `.env`.
 
 **`421 Misdirected Request` from the SSE endpoint**  
-You may be connecting from a client that doesn't send `Accept: text/event-stream`, or DNS rebinding protection is blocking your host. This is handled by `TransportSecuritySettings(enable_dns_rebinding_protection=False)` in `mcp/server.py` for LAN use — if you've customised the security settings, check there first.
+You may be connecting from a client that doesn't send `Accept: text/event-stream`. DNS rebinding protection is **disabled** for LAN use via `TransportSecuritySettings(enable_dns_rebinding_protection=False)` in `mcp/server.py` — if you've customised the security settings, check there first.
 
 **IMAP login failures**  
 The `BRIDGE_PASSWORD` in `.env` is the Bridge-generated password, not your Proton login password. Re-run `docker compose run --rm -it bridge /first-run.sh`, type `info` at the prompt, and copy the password shown.
@@ -325,6 +329,14 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 ## Security policy
 
 See [SECURITY.md](SECURITY.md).
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
+
+## Decision log
+
+See [docs/decision-log.md](docs/decision-log.md).
 
 ## License
 

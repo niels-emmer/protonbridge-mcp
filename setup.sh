@@ -1,5 +1,6 @@
 #!/bin/bash
 # Proton Bridge MCP — first-time setup helper
+# Linux-only: uses GNU grep -P and sed -i (the project targets x86-64 Linux).
 set -e
 
 cd "$(dirname "$0")"
@@ -65,10 +66,12 @@ docker compose up -d
 echo ""
 echo -e "${GREEN}=== Done! ===${NC}"
 echo ""
-source .env 2>/dev/null || true
-LAN_IP_VAL="${LAN_IP:-localhost}"
-PORT_VAL="${MCP_PORT:-3000}"
-KEY_VAL="${MCP_API_KEY:-<your key>}"
+# Read the values we need without sourcing .env (sourcing executes arbitrary
+# shell from the file).
+env_val() { grep -E "^$1=" .env 2>/dev/null | head -1 | cut -d= -f2-; }
+LAN_IP_VAL="$(env_val LAN_IP)"; LAN_IP_VAL="${LAN_IP_VAL:-localhost}"
+PORT_VAL="$(env_val MCP_PORT)"; PORT_VAL="${PORT_VAL:-3000}"
+KEY_VAL="$(env_val MCP_API_KEY)"; KEY_VAL="${KEY_VAL:-<your key>}"
 
 echo "MCP server: http://${LAN_IP_VAL}:${PORT_VAL}/sse"
 echo ""
