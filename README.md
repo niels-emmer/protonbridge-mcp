@@ -177,6 +177,13 @@ Subject: Hello!
 
 A UID high-water mark is persisted in a Docker volume (`mcp-state`) so the watcher never re-notifies on reconnect or service restart.
 
+> **Volume ownership:** the `mcp` container runs as uid 10001. A named volume created by an older (root) container is root-owned, so the watcher cannot write state. If you see `Permission denied: '/app/state/notify_state.json.tmp'` in the logs, fix the volume once:
+>
+> ```bash
+> docker run --rm -v protonbridge_mcp-state:/s alpine chown -R 10001:999 /s
+> docker compose restart mcp
+> ```
+
 **Setup:**
 
 1. Add to `.env`:
