@@ -302,7 +302,9 @@ def _move_message(uid: str, source: str, dest: str) -> str:
         ok, _ = c.uid("copy", uid.encode(), _quote_imap(dest))
         if ok != "OK":
             return f"Failed to copy to {dest}"
-        c.uid("store", uid.encode(), "+FLAGS", "\\Deleted")
+        ok, _ = c.uid("store", uid.encode(), "+FLAGS", "\\Deleted")
+        if ok != "OK":
+            return f"Copied to {dest} but failed to mark {uid} deleted"
         c.expunge()
     return f"Moved {uid} from {source} to {dest}"
 
@@ -325,7 +327,9 @@ def _delete_message(uid: str, folder: str) -> str:
             ok, _ = c.uid("copy", uid.encode(), _quote_imap(trash))
             if ok != "OK":
                 return f"Failed to copy {uid} to {trash} — message not deleted"
-        c.uid("store", uid.encode(), "+FLAGS", "\\Deleted")
+        ok, _ = c.uid("store", uid.encode(), "+FLAGS", "\\Deleted")
+        if ok != "OK":
+            return f"Failed to mark {uid} deleted — message not deleted"
         c.expunge()
     return f"Deleted {uid} (moved to {trash})"
 
@@ -334,7 +338,9 @@ def _mark_message(uid: str, folder: str, read: bool) -> str:
     uid = _validate_uid(uid)
     with imap_conn(readonly=False) as c:
         _select(c, folder, readonly=False)
-        c.uid("store", uid.encode(), "+FLAGS" if read else "-FLAGS", "\\Seen")
+        ok, _ = c.uid("store", uid.encode(), "+FLAGS" if read else "-FLAGS", "\\Seen")
+        if ok != "OK":
+            return f"Failed to mark {uid} as {'read' if read else 'unread'}"
     return f"Marked {uid} as {'read' if read else 'unread'}"
 
 
@@ -363,9 +369,18 @@ def _ntfy_auth_headers() -> dict:
     return _ntfy_build_auth_header(NTFY_USERNAME, NTFY_PASSWORD)
 
 
+def _ntfy_sanitize(value: str) -> str:
+    """Collapse CR/LF so a header value cannot break the three-line body or inject headers."""
+    return str(value).replace("\r", " ").replace("\n", " ")
+
+
 def _ntfy_format_body(subject: str, sender: str, timestamp: str) -> str:
     """Return the plain-text ntfy notification body (exactly three lines)."""
-    return f"Time: {timestamp}\nFrom: {sender}\nSubject: {subject}"
+    return (
+        f"Time: {_ntfy_sanitize(timestamp)}\n"
+        f"From: {_ntfy_sanitize(sender)}\n"
+        f"Subject: {_ntfy_sanitize(subject)}"
+    )
 
 
 def _ntfy_post(subject: str, sender: str, timestamp: str) -> None:
@@ -381,7 +396,7 @@ def _ntfy_post(subject: str, sender: str, timestamp: str) -> None:
 
     headers = {
         "Content-Type": "text/plain; charset=utf-8",
-        "Title": f"New email: {subject[:60]}",
+        "Title": f"New email: {_ntfy_sanitize(subject)[:60]}",
     }
     headers.update(_ntfy_auth_headers())
 
@@ -401,12 +416,13 @@ def _ntfy_post(subject: str, sender: str, timestamp: str) -> None:
 # ── ntfy: state persistence ───────────────────────────────────────────────────
 
 def _load_ntfy_state() -> dict:
-    """Load persisted watcher state; returns {} on missing or corrupt file."""
+    """Load persisted watcher state; returns {} on missing, corrupt or non-dict file."""
     try:
         with open(NTFY_STATE_FILE) as f:
-            return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError):
         return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _save_ntfy_state(state: dict) -> None:
@@ -482,7 +498,10 @@ def _imap_do_idle(c: imaplib.IMAP4, timeout_secs: float) -> bool:
     # Read continuation response — server should reply "+ idling"
     cont = c.readline()
     if not cont.startswith(b"+"):
-        # IDLE not accepted; clean up and tell caller to fall back to polling
+        # IDLE not accepted. Drain the tagged response so it is not misread as
+        # the reply to the next command, then tell the caller to fall back to
+        # polling.
+        _drain_until_tag(c, tag)
         c.tagged_commands.pop(tag, None)
         return False
 
@@ -505,7 +524,7 @@ def _imap_do_idle(c: imaplib.IMAP4, timeout_secs: float) -> bool:
             except TimeoutError:
                 break  # Normal timeout — exit IDLE to re-send it
     finally:
-        c.sock.settimeout(None)
+        c.sock.settimeout(old_timeout)
         # Send DONE to exit IDLE mode
         try:
             c.send(b"DONE\r\n")
@@ -514,14 +533,7 @@ def _imap_do_idle(c: imaplib.IMAP4, timeout_secs: float) -> bool:
             raise
 
         # Drain responses until we see the IDLE tag completion line
-        c.sock.settimeout(10)
-        try:
-            for _ in range(50):
-                resp = c.readline()
-                if tag in resp:
-                    break
-        except Exception:
-            pass
+        _drain_until_tag(c, tag)
 
         # Remove from tagged_commands so imaplib stays internally consistent
         c.tagged_commands.pop(tag, None)
@@ -531,6 +543,25 @@ def _imap_do_idle(c: imaplib.IMAP4, timeout_secs: float) -> bool:
             pass
 
     return new_mail
+
+
+def _drain_until_tag(c: imaplib.IMAP4, tag: bytes, timeout_secs: float = 10) -> None:
+    """Read lines until the tagged completion line for *tag* is seen.
+
+    Bounded by a deadline rather than a fixed line count, so a chatty server
+    cannot leave the tagged response unread.
+    """
+    deadline = time.monotonic() + timeout_secs
+    try:
+        c.sock.settimeout(timeout_secs)
+        while time.monotonic() < deadline:
+            resp = c.readline()
+            if not resp:
+                break
+            if resp.startswith(tag + b" "):
+                break
+    except Exception:
+        pass
 
 
 def _fetch_new_messages_since(min_uid: int) -> list[dict]:
@@ -548,13 +579,41 @@ def _fetch_new_messages_since(min_uid: int) -> list[dict]:
         return _fetch_headers(c, new_uids)
 
 
+def _ntfy_notify_new_messages(state: dict) -> None:
+    """
+    Fetch INBOX messages above the high-water mark, post one ntfy notification
+    per message, and advance the mark. Used both by the IDLE loop and by the
+    reconnect backfill.
+    """
+    hw = state.get("high_water_uid", 0)
+    new_msgs = _fetch_new_messages_since(hw)
+
+    for msg in new_msgs:
+        uid_str = msg.get("uid", "0")
+        uid = int(uid_str) if uid_str.isdigit() else 0
+        if uid <= hw:
+            continue  # Deduplication guard (should not normally trigger)
+
+        ts = datetime.now(UTC).astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+        _ntfy_post(
+            subject=msg.get("subject", "(no subject)"),
+            sender=msg.get("from", "unknown"),
+            timestamp=ts,
+        )
+
+        if uid > state.get("high_water_uid", 0):
+            state["high_water_uid"] = uid
+            _save_ntfy_state(state)
+
+
 def _ntfy_watcher_session(state: dict) -> None:
     """
     Single IMAP watch session.
 
-    1. Connects to INBOX and establishes a high-water UID baseline — no
-       notifications are sent for mail that already exists when the session
-       starts (covers both fresh starts and reconnects after a service restart).
+    1. Connects to INBOX and establishes a high-water UID baseline. A fresh
+       start (no persisted state) baselines silently — no notifications for
+       mail that already exists. A reconnect (persisted state present) backfills
+       notifications for mail that arrived while disconnected.
     2. Loops via IMAP IDLE (or falls back to polling every _POLL_INTERVAL s if
        IDLE is not advertised).
     3. On new-mail signal, fetches headers for UIDs above the high-water mark,
@@ -569,18 +628,22 @@ def _ntfy_watcher_session(state: dict) -> None:
     try:
         uidvalidity, current_max = _imap_inbox_baseline(c)
 
-        # Advance high-water mark on startup / UIDVALIDITY change.
-        # We do NOT send notifications for mail that is already in the inbox
-        # at session start — whether this is a fresh boot or a reconnect.
         if state.get("uidvalidity") != uidvalidity:
+            # Fresh start, or the server's UIDVALIDITY changed (UIDs are no
+            # longer comparable). Baseline silently.
             log.info(
                 "ntfy: UIDVALIDITY changed (%s→%s); resetting baseline to UID %d",
                 state.get("uidvalidity", "none"), uidvalidity, current_max,
             )
             state.update({"uidvalidity": uidvalidity, "high_water_uid": current_max})
         elif current_max > state.get("high_water_uid", 0):
-            log.info("ntfy: startup/reconnect — advancing baseline to UID %d", current_max)
-            state["high_water_uid"] = current_max
+            # Reconnect: mail arrived while we were disconnected. Backfill
+            # notifications for it instead of silently advancing the mark.
+            log.info(
+                "ntfy: reconnect — backfilling UIDs %d..%d",
+                state.get("high_water_uid", 0) + 1, current_max,
+            )
+            _ntfy_notify_new_messages(state)
         _save_ntfy_state(state)
 
         # Detect IDLE capability
@@ -608,25 +671,7 @@ def _ntfy_watcher_session(state: dict) -> None:
             if not new_mail:
                 continue  # Timeout — re-enter IDLE
 
-            hw = state.get("high_water_uid", 0)
-            new_msgs = _fetch_new_messages_since(hw)
-
-            for msg in new_msgs:
-                uid_str = msg.get("uid", "0")
-                uid = int(uid_str) if uid_str.isdigit() else 0
-                if uid <= hw:
-                    continue  # Deduplication guard (should not normally trigger)
-
-                ts = datetime.now(UTC).astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
-                _ntfy_post(
-                    subject=msg.get("subject", "(no subject)"),
-                    sender=msg.get("from", "unknown"),
-                    timestamp=ts,
-                )
-
-                if uid > state.get("high_water_uid", 0):
-                    state["high_water_uid"] = uid
-                    _save_ntfy_state(state)
+            _ntfy_notify_new_messages(state)
 
     finally:
         try:
